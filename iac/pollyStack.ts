@@ -9,6 +9,9 @@ import { CorsHttpMethod, HttpApi, HttpMethod } from '@aws-cdk/aws-apigatewayv2-a
 import { HttpLambdaIntegration } from '@aws-cdk/aws-apigatewayv2-integrations-alpha';
 
 export class PollyStack extends cdk.Stack {
+  /** Base URL of the Polly HTTP API, exposed so other stacks (e.g. TextExtractStack) can call it. */
+  public readonly apiUrl: string;
+
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
@@ -64,6 +67,8 @@ export class PollyStack extends cdk.Stack {
       methods: [HttpMethod.POST],
       integration: pollyIntegration,
     });
+
+    this.apiUrl = httpApi.apiEndpoint;
 
     new cdk.CfnOutput(this, 'ApiGatewayUrl', {
       value: httpApi.apiEndpoint ?? 'Gateway Init Failed',
