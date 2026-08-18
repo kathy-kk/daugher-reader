@@ -35,21 +35,24 @@ export const handler = async (event: APIGatewayProxyWebsocketEventV2): Promise<A
     // 1. OCR the camera frame to pull out any readable text.
     const frameBuffer = Buffer.from(image, 'base64');
     const text = await extractText(frameBuffer);
-
+    console.log('text:', text);
     if (!text) {
-      await pushToClient(managementClient, connectionId, { type: 'result', text: '', audio: null });
+      await pushToClient(managementClient, connectionId, { type: 'result', text: '', audioUrl: null });
       return { statusCode: 200, body: 'No text detected' };
     }
 
-    // 2. Hand the extracted text off to the Polly stack's API to synthesize audio.
-    const audioBase64 = await synthesizeAudio(text);
+    // 2. Hand the extracted text off to the Polly stack's API to synthesize
+    // audio. Polly stores the result in S3 and hands back a presigned URL
+    // rather than raw bytes — a paragraph of audio, base64-encoded, would
+    // easily exceed the 32KB-per-frame limit on the postToConnection call
+    // below, same as the inbound camera frame did.
+    const audioUrl = await synthesizeAudioUrl(text);
 
-    // 3. Push both the text and the audio back to the subscribed client.
+    // 3. Push the text and the audio URL back to the subscribed client.
     await pushToClient(managementClient, connectionId, {
       type: 'result',
       text,
-      audio: audioBase64,
-      audioFormat: 'mp3',
+      audioUrl,
     });
 
     return { statusCode: 200, body: 'Processed' };
@@ -75,7 +78,7 @@ async function extractText(imageBytes: Buffer): Promise<string> {
   return lines.join('\n').trim();
 }
 
-async function synthesizeAudio(text: string): Promise<string> {
+async function synthesizeAudioUrl(text: string): Promise<string> {
   const response = await fetch(POLLY_API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -86,8 +89,11 @@ async function synthesizeAudio(text: string): Promise<string> {
     throw new Error(`Polly API request failed with status ${response.status}`);
   }
 
-  const audioBuffer = Buffer.from(await response.arrayBuffer());
-  return audioBuffer.toString('base64');
+  const { audioUrl } = await response.json() as { audioUrl?: string };
+  if (!audioUrl) {
+    throw new Error('Polly API response did not include an audioUrl');
+  }
+  return audioUrl;
 }
 
 async function pushToClient(

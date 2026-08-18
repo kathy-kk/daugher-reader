@@ -86,11 +86,14 @@ export class TextExtractStack extends cdk.Stack {
       resources: ['*'],
     }));
 
-    const textExtractIntegration = new WebSocketLambdaIntegration(
-      'TextExtractLambdaIntegration',
-      textExtractHandlerLambda,
-    );
-
+    // NOTE: each route needs its OWN WebSocketLambdaIntegration instance,
+    // even when they target the same Lambda. @aws-cdk/aws-apigatewayv2-alpha
+    // caches the integration the first time it's bound to a route and skips
+    // re-running bind() (the step that grants API Gateway invoke permission)
+    // on reuse — so sharing one instance across $default and extractFrame
+    // silently left extractFrame's route without permission to invoke the
+    // Lambda, meaning API Gateway matched the route but every invocation was
+    // rejected before the function ever ran.
     const webSocketApi = new WebSocketApi(this, 'TextExtractWebSocketApi', {
       apiName: 'TextExtractGateway',
       connectRouteOptions: {
@@ -100,10 +103,14 @@ export class TextExtractStack extends cdk.Stack {
         integration: new WebSocketLambdaIntegration('DisconnectIntegration', disconnectHandlerLambda),
       },
       // Client sends {"action":"extractFrame", "image": "<base64 camera frame>"}.
-      defaultRouteOptions: { integration: textExtractIntegration },
+      defaultRouteOptions: {
+        integration: new WebSocketLambdaIntegration('TextExtractDefaultIntegration', textExtractHandlerLambda),
+      },
     });
 
-    webSocketApi.addRoute('extractFrame', { integration: textExtractIntegration });
+    webSocketApi.addRoute('extractFrame', {
+      integration: new WebSocketLambdaIntegration('TextExtractFrameIntegration', textExtractHandlerLambda),
+    });
 
     const stage = new WebSocketStage(this, 'ProdStage', {
       webSocketApi,

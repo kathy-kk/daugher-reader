@@ -1,10 +1,15 @@
 // src/lambda/pollyHandler.ts
 import { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { PollyClient, SynthesizeSpeechCommand } from "@aws-sdk/client-polly";
+import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { randomUUID } from "node:crypto";
 
-const region = process.env.AWS_REGION ?? 'ap-southeast-2';
+const BUCKET_NAME = process.env.BUCKET_NAME!;
+const AUDIO_URL_TTL_SECONDS = 60 * 60; // 1 hour — plenty to let the client fetch and play it
 
 const pollyClient = new PollyClient({ region: process.env.AWS_REGION });
+const s3Client = new S3Client({ region: process.env.AWS_REGION });
 
 export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
   console.log("Received API Gateway Event Payload:", event.body);
@@ -25,7 +30,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
       Engine: "neural",
       OutputFormat: "mp3",
       Text: textToSpeak,
-      VoiceId: "Zhiyu", 
+      VoiceId: "Zhiyu",
     });
 
     const pollyResponse = await pollyClient.send(command);
@@ -38,15 +43,29 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     // Convert the Readable Stream into a chunk buffer
     const audioBuffer = await streamToBuffer(pollyResponse.AudioStream as any);
 
-    // Return the response as binary stream data over the API Gateway network boundary
+    // Store the audio in S3 and hand back a presigned URL instead of the raw
+    // bytes: this endpoint is called by textExtractHandler, which pushes the
+    // response over a WebSocket connection that hard-caps frames at 32KB —
+    // a full paragraph of synthesized speech is essentially guaranteed to
+    // blow past that inline, but a URL string never will.
+    const objectKey = `audio/${randomUUID()}.mp3`;
+    await s3Client.send(new PutObjectCommand({
+      Bucket: BUCKET_NAME,
+      Key: objectKey,
+      Body: audioBuffer,
+      ContentType: "audio/mpeg",
+    }));
+
+    const audioUrl = await getSignedUrl(
+      s3Client,
+      new GetObjectCommand({ Bucket: BUCKET_NAME, Key: objectKey }),
+      { expiresIn: AUDIO_URL_TTL_SECONDS },
+    );
+
     return {
       statusCode: 200,
-      headers: {
-        "Content-Type": "audio/mpeg",
-        "Cache-Control": "public, max-age=86400" // Instructing client side browser cache behaviors
-      },
-      body: audioBuffer.toString("base64"), // Base64 encoding allows smooth binary passing over JSON lines
-      isBase64Encoded: true
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audioUrl }),
     };
 
   } catch (error: any) {
