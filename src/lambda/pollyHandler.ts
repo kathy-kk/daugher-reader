@@ -20,7 +20,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
       return { statusCode: 400, body: JSON.stringify({ error: "Missing string text body" }) };
     }
     const requestData = jsonParse(event.body);
-    const textToSpeak = requestData.text || "很久很久以前，故事开始了。";
+    const textToSpeak = requestData.text || "Once upon a time, the story begins.";
 
     console.log('request data', requestData);
     console.log('text to speak', textToSpeak);
@@ -30,7 +30,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
       Engine: "neural",
       OutputFormat: "mp3",
       Text: textToSpeak,
-      VoiceId: "Zhiyu",
+      VoiceId: "Joanna", // US English — was "Zhiyu" (Mandarin), mismatched with the OCR'd English text
     });
 
     const pollyResponse = await pollyClient.send(command);
