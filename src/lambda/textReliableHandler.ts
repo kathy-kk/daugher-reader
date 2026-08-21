@@ -4,16 +4,17 @@
 // the camera is watching (before Send is pressed) to check whether the
 // current frame is likely to OCR well, using AWS Textract's own per-word
 // confidence — no second OCR engine involved, no Polly call, no S3 upload.
-// Same thresholds as the (reverted) client-side Tesseract-based check:
-// average confidence > 70 and fewer than 30% of individual words below 60
+// Raised from the original (70 / 60 / 30%) — that let the frontend stale
+// the preview and show "ready" on frames that still OCR'd poorly. Now:
+// average confidence > 95 and fewer than 20% of individual words below 70
 // confidence — the word-ratio check catches a page with one easy heading
 // pulling the average up while the actual body text is unreadable.
 import { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { TextractClient, DetectDocumentTextCommand, Block } from '@aws-sdk/client-textract';
 
-const MIN_AVG_CONFIDENCE = 70;
-const LOW_CONFIDENCE_WORD_THRESHOLD = 60;
-const MAX_LOW_CONFIDENCE_WORD_RATIO = 0.3;
+const MIN_AVG_CONFIDENCE = 95;
+const LOW_CONFIDENCE_WORD_THRESHOLD = 70;
+const MAX_LOW_CONFIDENCE_WORD_RATIO = 0.2;
 
 const textractClient = new TextractClient({ region: process.env.AWS_REGION });
 
