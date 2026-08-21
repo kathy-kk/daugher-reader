@@ -6,13 +6,13 @@
 // confidence — no second OCR engine involved, no Polly call, no S3 upload.
 // Raised from the original (70 / 60 / 30%) — that let the frontend stale
 // the preview and show "ready" on frames that still OCR'd poorly. Now:
-// average confidence > 95 and fewer than 20% of individual words below 70
+// average confidence > 80 and fewer than 20% of individual words below 70
 // confidence — the word-ratio check catches a page with one easy heading
 // pulling the average up while the actual body text is unreadable.
 import { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { TextractClient, DetectDocumentTextCommand, Block } from '@aws-sdk/client-textract';
 
-const MIN_AVG_CONFIDENCE = 95;
+const MIN_AVG_CONFIDENCE = 80;
 const LOW_CONFIDENCE_WORD_THRESHOLD = 70;
 const MAX_LOW_CONFIDENCE_WORD_RATIO = 0.2;
 
